@@ -2,7 +2,9 @@
 # Optional variables (environment, .env file, or Portainer "Environment variables"):
 #   TODO_PORT=3000        host port to publish
 #   TZ=Europe/Vienna      timezone for "today" and due dates (default UTC)
-#   TODO_PASSWORD=...     login password (empty = no login)
+#   TODO_ADMIN_USER=admin first administrator's username (used on first start only)
+#   TODO_PASSWORD=...     that administrator's password (if empty, a random one is printed in the container log)
+#   TODO_ADMIN_RESET=true together with TODO_PASSWORD: reset that admin's password on start (lockout recovery)
 #   WEATHER=off           hide the weather bar; location: WEATHER_NAME, WEATHER_LAT, WEATHER_LON (default Vienna)
 services:
   todo:
@@ -14,7 +16,9 @@ services:
       - "${TODO_PORT:-3000}:3000"
     environment:
       TZ: ${TZ:-UTC}
-      TODO_PASSWORD: ${TODO_PASSWORD:-}   # empty = no login
+      TODO_ADMIN_USER: ${TODO_ADMIN_USER:-admin}
+      TODO_PASSWORD: ${TODO_PASSWORD:-}
+      TODO_ADMIN_RESET: ${TODO_ADMIN_RESET:-false}
       WEATHER: ${WEATHER:-on}
       WEATHER_NAME: ${WEATHER_NAME:-Vienna}
       WEATHER_LAT: ${WEATHER_LAT:-48.2082}

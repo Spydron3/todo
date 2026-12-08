@@ -21,14 +21,15 @@ button{background:var(--accent);color:var(--accent-fg);border:0;font-weight:600}
 <body>
 <form id="f">
   <h1>Todo</h1>
-  <input type="password" id="pw" placeholder="Password" autocomplete="current-password" autofocus required>
+  <input type="text" id="user" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" autofocus required>
+  <input type="password" id="pw" placeholder="Password" autocomplete="current-password" required>
   <div id="err"></div>
   <button>Log in</button>
 </form>
 <script>
 document.getElementById('f').onsubmit = async e => {
   e.preventDefault();
-  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) });
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pw').value }) });
   if (r.ok) location.href = '/';
   else document.getElementById('err').textContent = (await r.json()).error || 'Login failed';
 };

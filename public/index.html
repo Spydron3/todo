@@ -31,6 +31,7 @@ h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mut
 .wx .now b{font-size:1.3rem}
 .wx .days{display:flex;gap:12px;font-size:.78rem;color:var(--mute);text-align:center}
 .wx .days span{display:block;font-size:1.1rem}
+.stack{display:flex;flex-direction:column;gap:10px}
 .empty{padding:20px;text-align:center;color:var(--mute)}
 form.add{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 input,select,button{font:inherit;color:inherit}
@@ -89,8 +90,31 @@ dialog .acts{display:flex;gap:8px;justify-content:space-between}
     <div class="seg" id="range"><button data-d="7">7 days</button><button data-d="30" class="on">30 days</button><button data-d="90">90 days</button></div>
     <div id="stats"></div>
   </section>
+  <section id="accountView" hidden>
+    <h2 style="margin-top:8px">Account</h2>
+    <div class="card" style="padding:14px">
+      <p style="margin:0 0 12px">Signed in as <b id="meName"></b><span id="meRole" class="meta"></span></p>
+      <form class="stack" id="pwForm">
+        <input type="password" id="pwCur" placeholder="Current password" autocomplete="current-password" required>
+        <input type="password" id="pwNew" placeholder="New password (min. 6 characters)" autocomplete="new-password" minlength="6" required>
+        <button class="btn">Change password</button>
+      </form>
+      <button class="btn sec" id="logout" style="width:100%;margin-top:10px">Log out</button>
+    </div>
+    <div id="adminBox" hidden>
+      <h2>Users</h2>
+      <div class="card" id="userList"></div>
+      <h2>Add user</h2>
+      <form class="stack card" id="userForm" style="padding:14px">
+        <input type="text" id="uName" placeholder="Username" autocapitalize="none" autocomplete="off" required>
+        <input type="password" id="uPw" placeholder="Password (min. 6 characters)" autocomplete="new-password" minlength="6" required>
+        <label class="meta"><input type="checkbox" id="uAdmin"> Administrator</label>
+        <button class="btn">Add user</button>
+      </form>
+    </div>
+  </section>
 </main>
-<nav><button id="tabTasks" class="on">Tasks</button><button id="tabStats">Stats</button><button id="logout">Log out</button></nav>
+<nav><button id="tabTasks" class="on">Tasks</button><button id="tabStats">Stats</button><button id="tabAccount">Account</button></nav>
 <div id="toast"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
 
 <dialog id="dlg">
@@ -152,7 +176,7 @@ $('#lists').addEventListener('click', async e => {
       await api('/tasks/' + t.id, 'PATCH', { done: false, repeat: t.repeat }); return load();
     }
     const r = await api(`/tasks/${t.id}/complete`, 'POST');
-    undoInfo = r; toast(`Completed “${t.title}”`); load();
+    undoInfo = r; toast(`Completed “${t.title}”`, true); load();
   } else if (e.target.closest('[data-edit]')) openEdit(t);
 });
 $('#toastUndo').onclick = async () => {
@@ -160,7 +184,7 @@ $('#toastUndo').onclick = async () => {
   await api(`/completions/${undoInfo.completion_id}/undo`, 'POST', { prev: undoInfo.prev });
   undoInfo = null; hideToast(); load(); if (!$('#statsView').hidden) loadStats();
 };
-function toast(msg) { $('#toastMsg').textContent = msg; $('#toast').style.display = 'flex'; clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 5000); }
+function toast(msg, canUndo = false) { $('#toastUndo').style.display = canUndo ? '' : 'none'; $('#toastMsg').textContent = msg; $('#toast').style.display = 'flex'; clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 5000); }
 function hideToast() { $('#toast').style.display = 'none'; }
 
 $('#addForm').onsubmit = async e => {
@@ -181,18 +205,50 @@ $('#eDel').onclick = async () => {
   await api('/tasks/' + editing.id, 'DELETE'); $('#dlg').close(); load();
 };
 
-function showTab(stats) {
-  $('#tasksView').hidden = stats; $('#statsView').hidden = !stats;
-  $('#tabTasks').classList.toggle('on', !stats); $('#tabStats').classList.toggle('on', stats);
-  stats ? loadStats() : load();
+function showTab(name) {
+  for (const [k, id] of [['tasks', 'tasksView'], ['stats', 'statsView'], ['account', 'accountView']]) $('#' + id).hidden = k !== name;
+  for (const [k, id] of [['tasks', 'tabTasks'], ['stats', 'tabStats'], ['account', 'tabAccount']]) $('#' + id).classList.toggle('on', k === name);
+  if (name === 'stats') loadStats(); else if (name === 'account') loadAccount(); else load();
 }
 $('#logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/login'; };
-$('#tabTasks').onclick = () => showTab(false);
-$('#tabStats').onclick = () => showTab(true);
+$('#tabTasks').onclick = () => showTab('tasks');
+$('#tabStats').onclick = () => showTab('stats');
+$('#tabAccount').onclick = () => showTab('account');
 $('#range').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   days = +b.dataset.d; document.querySelectorAll('#range button').forEach(x => x.classList.toggle('on', x === b)); loadStats();
 };
+async function loadAccount() {
+  const me = await api('/me');
+  $('#meName').textContent = me.username; $('#meRole').textContent = me.is_admin ? ' · administrator' : '';
+  $('#adminBox').hidden = !me.is_admin;
+  if (!me.is_admin) return;
+  const users = await api('/users');
+  $('#userList').innerHTML = users.map(u => `<div class="row" data-uid="${u.id}">
+    <div class="body"><div class="title">${esc(u.username)}${u.id === me.id ? ' <span class="meta">(you)</span>' : ''}</div>${u.is_admin ? '<div class="meta">Administrator</div>' : ''}</div>
+    <button class="btn sec" data-act="reset">Reset password</button>${u.id === me.id ? '' : '<button class="btn danger" data-act="del">Delete</button>'}</div>`).join('');
+}
+$('#pwForm').onsubmit = async e => {
+  e.preventDefault();
+  await api('/me/password', 'POST', { current: $('#pwCur').value, password: $('#pwNew').value });
+  $('#pwCur').value = $('#pwNew').value = ''; toast('Password changed');
+};
+$('#userForm').onsubmit = async e => {
+  e.preventDefault();
+  await api('/users', 'POST', { username: $('#uName').value, password: $('#uPw').value, is_admin: $('#uAdmin').checked });
+  $('#uName').value = $('#uPw').value = ''; $('#uAdmin').checked = false; loadAccount();
+};
+$('#userList').onclick = async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const row = b.closest('[data-uid]'), name = row.querySelector('.title').firstChild.textContent;
+  if (b.dataset.act === 'reset') {
+    const pw = prompt(`New password for ${name} (min. 6 characters):`); if (!pw) return;
+    await api(`/users/${row.dataset.uid}/password`, 'POST', { password: pw }); toast(`Password for ${name} changed`);
+  } else if (confirm(`Delete user ${name} and all their tasks and statistics?`)) {
+    await api('/users/' + row.dataset.uid, 'DELETE'); loadAccount();
+  }
+};
+
 async function loadStats() {
   const s = await api('/stats?days=' + days);
   const max = Math.max(1, ...s.series.map(x => x.count));
@@ -228,7 +284,7 @@ async function loadWeather() {
 }
 loadWeather(); setInterval(loadWeather, 10 * 60e3);
 load();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadWeather(); $('#statsView').hidden ? load() : loadStats(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadWeather(); if (!$('#tasksView').hidden) load(); else if (!$('#statsView').hidden) loadStats(); } });
 </script>
 </body>
 </html>

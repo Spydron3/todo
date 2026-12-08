@@ -25,6 +25,14 @@ The top of the page shows the weather (current, today's range and rain chance, n
 [Open-Meteo](https://open-meteo.com) API. The server fetches and caches it for 10 minutes, so browsers never contact
 Open-Meteo; only the coordinates are sent. Set `WEATHER_NAME`/`WEATHER_LAT`/`WEATHER_LON` for your location (default Vienna) or `WEATHER=off`.
 
-Login is a single shared password (`TODO_PASSWORD`); sessions last 30 days, changing the password logs everyone out,
-and 5 wrong attempts lock out an IP for 15 minutes. Use HTTPS (e.g. a reverse proxy) when exposing it to the internet,
-since the password is sent in the clear over plain HTTP.
+## Users
+
+Every user has their own tasks and statistics. On first start an administrator is created from `TODO_ADMIN_USER`
+(default `admin`) and `TODO_PASSWORD`; if no password is set, a random one is printed in the container log.
+Upgrading from the single-user version: existing tasks and statistics are adopted by that administrator.
+
+Administrators add users, reset passwords and delete users in the **Account** tab; everyone can change their own
+password there. Passwords are stored as scrypt hashes, sessions last 30 days and end when the password changes,
+and 5 wrong attempts lock out an IP for 15 minutes. `TODO_PASSWORD` is only used on first start; if you lock yourself out,
+start once with `TODO_ADMIN_RESET=true` and a new `TODO_PASSWORD`. Use HTTPS (e.g. a reverse proxy) when exposing
+it to the internet, since passwords are sent in the clear over plain HTTP.
