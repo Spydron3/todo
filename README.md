@@ -18,7 +18,7 @@ To build locally instead (from a clone):
 "Environment variables" (see `sample.env`).
 
 Options (environment or `.env`, see `sample.env`): `TODO_PORT` (default 3000), `TZ` (default UTC, e.g. `Europe/Vienna`),
-`TODO_PASSWORD` (login password; if empty there is no login).
+`TODO_ADMIN_USER` / `TODO_PASSWORD` (first administrator, see Users below).
 Data lives in the `todo-data` volume (SQLite at `/data/todo.db`).
 
 The top of the page shows the weather (current, today's range and rain chance, next two days) from the public
