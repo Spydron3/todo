@@ -1,0 +1,175 @@
+// Todo list server: zero dependencies, SQLite via node:sqlite.
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+
+const PORT = +process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new DatabaseSync(path.join(DATA_DIR, 'todo.db'));
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    repeat TEXT NOT NULL DEFAULT 'none',   -- none | daily | weekdays | weekly | monthly
+    due TEXT,                              -- YYYY-MM-DD, nullable
+    done INTEGER NOT NULL DEFAULT 0,       -- only used for non-repeating tasks
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS completions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    title TEXT NOT NULL,                   -- snapshot, survives task deletion/rename
+    day TEXT NOT NULL,                     -- YYYY-MM-DD local
+    at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS completions_day ON completions(day);
+`);
+
+const REPEATS = ['none', 'daily', 'weekdays', 'weekly', 'monthly'];
+const pad = n => String(n).padStart(2, '0');
+const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => fmt(new Date());
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const validDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && fmt(parse(s)) === s;
+
+function step(d, repeat) {
+  const n = new Date(d);
+  if (repeat === 'daily') n.setDate(n.getDate() + 1);
+  else if (repeat === 'weekly') n.setDate(n.getDate() + 7);
+  else if (repeat === 'monthly') {
+    const day = n.getDate();
+    n.setDate(1); n.setMonth(n.getMonth() + 1);
+    const last = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+    n.setDate(Math.min(day, last));
+  } else if (repeat === 'weekdays') {
+    do n.setDate(n.getDate() + 1); while ([0, 6].includes(n.getDay()));
+  }
+  return n;
+}
+// Next due date strictly after today, keeping the original rhythm.
+function nextDue(due, repeat) {
+  const t = today();
+  let d = parse(due || t);
+  do d = step(d, repeat); while (fmt(d) <= t);
+  return fmt(d);
+}
+
+const q = {
+  list: db.prepare('SELECT * FROM tasks ORDER BY done, due IS NULL, due, id'),
+  get: db.prepare('SELECT * FROM tasks WHERE id = ?'),
+  insert: db.prepare('INSERT INTO tasks (title, repeat, due) VALUES (?, ?, ?)'),
+  update: db.prepare('UPDATE tasks SET title = ?, repeat = ?, due = ?, done = ? WHERE id = ?'),
+  del: db.prepare('DELETE FROM tasks WHERE id = ?'),
+  logCompletion: db.prepare('INSERT INTO completions (task_id, title, day) VALUES (?, ?, ?)'),
+  getCompletion: db.prepare('SELECT * FROM completions WHERE id = ?'),
+  delCompletion: db.prepare('DELETE FROM completions WHERE id = ?'),
+};
+
+function cleanTask(b, old = {}) {
+  const title = (b.title ?? old.title ?? '').toString().trim();
+  if (!title || title.length > 200) throw httpErr(400, 'title required (max 200 chars)');
+  const repeat = b.repeat ?? old.repeat ?? 'none';
+  if (!REPEATS.includes(repeat)) throw httpErr(400, 'bad repeat');
+  let due = 'due' in b ? b.due || null : old.due ?? null;
+  if (due && !validDate(due)) throw httpErr(400, 'bad due date');
+  if (repeat !== 'none' && !due) due = today(); // repeating tasks always have a due date
+  return { title, repeat, due };
+}
+const httpErr = (status, message) => Object.assign(new Error(message), { status });
+
+function stats(days) {
+  const since = new Date(); since.setDate(since.getDate() - (days - 1));
+  const from = fmt(since);
+  const perDay = Object.fromEntries(db.prepare(
+    'SELECT day, COUNT(*) c FROM completions WHERE day >= ? GROUP BY day').all(from).map(r => [r.day, r.c]));
+  const series = [];
+  for (let i = 0; i < days; i++) {
+    const d = new Date(since); d.setDate(d.getDate() + i);
+    series.push({ day: fmt(d), count: perDay[fmt(d)] || 0 });
+  }
+  const perTask = db.prepare(`
+    SELECT task_id, (SELECT title FROM completions c2 WHERE c2.task_id = c.task_id ORDER BY id DESC LIMIT 1) AS title,
+           COUNT(*) AS total, SUM(day >= ?) AS in_range, MAX(day) AS last,
+           EXISTS(SELECT 1 FROM tasks t WHERE t.id = c.task_id) AS exists_now
+    FROM completions c GROUP BY task_id ORDER BY total DESC, last DESC`).all(from);
+  const total = db.prepare('SELECT COUNT(*) c FROM completions').get().c;
+  const rangeTotal = series.reduce((a, s) => a + s.count, 0);
+  // current streak: consecutive days (ending today, or yesterday if nothing today yet) with >=1 completion
+  const allDays = new Set(db.prepare('SELECT DISTINCT day FROM completions').all().map(r => r.day));
+  let streak = 0; const d = new Date();
+  if (!allDays.has(fmt(d))) d.setDate(d.getDate() - 1);
+  while (allDays.has(fmt(d))) { streak++; d.setDate(d.getDate() - 1); }
+  return { days, total, rangeTotal, streak, series, perTask: perTask.map(r => ({ ...r, in_range: r.in_range || 0, exists_now: !!r.exists_now })) };
+}
+
+const routes = [
+  ['GET', /^\/api\/tasks$/, () => ({ today: today(), tasks: q.list.all() })],
+  ['POST', /^\/api\/tasks$/, (m, b) => {
+    const t = cleanTask(b);
+    const r = q.insert.run(t.title, t.repeat, t.due);
+    return q.get.get(r.lastInsertRowid);
+  }],
+  ['PATCH', /^\/api\/tasks\/(\d+)$/, (m, b) => {
+    const old = q.get.get(+m[1]); if (!old) throw httpErr(404, 'not found');
+    const t = cleanTask(b, old);
+    q.update.run(t.title, t.repeat, t.due, t.repeat === 'none' ? (b.done ?? old.done) ? 1 : 0 : 0, old.id);
+    return q.get.get(old.id);
+  }],
+  ['DELETE', /^\/api\/tasks\/(\d+)$/, m => { q.del.run(+m[1]); return { ok: true }; }],
+  ['POST', /^\/api\/tasks\/(\d+)\/complete$/, m => {
+    const t = q.get.get(+m[1]); if (!t) throw httpErr(404, 'not found');
+    const prev = { due: t.due, done: t.done };
+    const c = q.logCompletion.run(t.id, t.title, today());
+    if (t.repeat === 'none') q.update.run(t.title, t.repeat, t.due, 1, t.id);
+    else q.update.run(t.title, t.repeat, nextDue(t.due, t.repeat), 0, t.id);
+    return { completion_id: Number(c.lastInsertRowid), prev, task: q.get.get(t.id) };
+  }],
+  // Undo a completion (accidental tap): removes the log entry and restores task state.
+  ['POST', /^\/api\/completions\/(\d+)\/undo$/, (m, b) => {
+    const c = q.getCompletion.get(+m[1]); if (!c) throw httpErr(404, 'not found');
+    q.delCompletion.run(c.id);
+    const t = q.get.get(c.task_id);
+    if (t && b.prev) q.update.run(t.title, t.repeat, b.prev.due ?? null, b.prev.done ? 1 : 0, t.id);
+    return { ok: true };
+  }],
+  ['GET', /^\/api\/stats$/, (m, b, url) => stats(Math.min(365, Math.max(7, +url.searchParams.get('days') || 30)))],
+];
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const PUBLIC = path.join(__dirname, 'public');
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const send = (status, body, type = 'application/json') => {
+    res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  };
+  try {
+    if (url.pathname.startsWith('/api/')) {
+      for (const [method, re, fn] of routes) {
+        const m = url.pathname.match(re);
+        if (m && req.method === method) {
+          let body = {};
+          if (method !== 'GET' && method !== 'DELETE') {
+            let raw = ''; for await (const c of req) { raw += c; if (raw.length > 1e5) throw httpErr(413, 'too large'); }
+            if (raw) try { body = JSON.parse(raw); } catch { throw httpErr(400, 'bad json'); }
+          }
+          return send(200, fn(m, body, url));
+        }
+      }
+      return send(404, { error: 'not found' });
+    }
+    const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
+    if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(404, 'not found', 'text/plain');
+    send(200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+  } catch (e) {
+    send(e.status || 500, { error: e.message });
+    if (!e.status) console.error(e);
+  }
+});
+server.listen(PORT, () => console.log(`todo listening on :${PORT}, data in ${DATA_DIR}`));
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { server.close(); db.close(); process.exit(0); });
