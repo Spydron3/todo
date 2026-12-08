@@ -5,7 +5,7 @@
 services:
   todo:
     build: .
-    image: todo:latest
+    image: ghcr.io/spydron3/todo:latest
     container_name: todo
     restart: unless-stopped
     init: true
