@@ -3,6 +3,7 @@
 #   TODO_PORT=3000        host port to publish
 #   TZ=Europe/Vienna      timezone for "today" and due dates (default UTC)
 #   TODO_PASSWORD=...     login password (empty = no login)
+#   WEATHER=off           hide the weather bar; location: WEATHER_NAME, WEATHER_LAT, WEATHER_LON (default Vienna)
 services:
   todo:
     image: ghcr.io/spydron3/todo:latest
@@ -14,6 +15,10 @@ services:
     environment:
       TZ: ${TZ:-UTC}
       TODO_PASSWORD: ${TODO_PASSWORD:-}   # empty = no login
+      WEATHER: ${WEATHER:-on}
+      WEATHER_NAME: ${WEATHER_NAME:-Vienna}
+      WEATHER_LAT: ${WEATHER_LAT:-48.2082}
+      WEATHER_LON: ${WEATHER_LON:-16.3738}
     volumes:
       - todo-data:/data
 volumes:

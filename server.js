@@ -59,6 +59,34 @@ function throttled(ip) {
   return f.n >= 5;
 }
 
+// ---- Weather: Open-Meteo (public, no API key). Fetched server-side and cached. ----
+const WEATHER_ON = (process.env.WEATHER || 'on').toLowerCase() !== 'off';
+const W_LAT = process.env.WEATHER_LAT || '48.2082', W_LON = process.env.WEATHER_LON || '16.3738';
+const W_NAME = process.env.WEATHER_NAME || 'Vienna';
+let wCache = null;
+async function weather() {
+  if (!WEATHER_ON) return { enabled: false };
+  if (wCache && Date.now() - wCache.at < 10 * 60e3) return wCache.data;
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(W_LAT)}&longitude=${encodeURIComponent(W_LON)}` +
+      '&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3';
+    const r = await fetch(u, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error('weather HTTP ' + r.status);
+    const j = await r.json();
+    const data = {
+      enabled: true, name: W_NAME,
+      current: { temp: j.current.temperature_2m, code: j.current.weather_code, day: !!j.current.is_day },
+      days: j.daily.time.map((d, i) => ({ day: d, code: j.daily.weather_code[i], max: j.daily.temperature_2m_max[i], min: j.daily.temperature_2m_min[i], rain: j.daily.precipitation_probability_max[i] })),
+    };
+    wCache = { at: Date.now(), data };
+    return data;
+  } catch (e) {
+    console.error('weather:', e.message);
+    if (wCache) return wCache.data;           // serve stale data on failure
+    return { enabled: true, error: true };
+  }
+}
+
 const REPEATS = ['none', 'daily', 'weekdays', 'weekly', 'monthly'];
 const pad = n => String(n).padStart(2, '0');
 const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -166,6 +194,7 @@ const routes = [
     if (t && b.prev) q.update.run(t.title, t.repeat, b.prev.due ?? null, b.prev.done ? 1 : 0, t.id);
     return { ok: true };
   }],
+  ['GET', /^\/api\/weather$/, () => weather()],
   ['GET', /^\/api\/stats$/, (m, b, url) => stats(Math.min(365, Math.max(7, +url.searchParams.get('days') || 30)))],
 ];
 
@@ -212,7 +241,7 @@ const server = http.createServer(async (req, res) => {
             let raw = ''; for await (const c of req) { raw += c; if (raw.length > 1e5) throw httpErr(413, 'too large'); }
             if (raw) try { body = JSON.parse(raw); } catch { throw httpErr(400, 'bad json'); }
           }
-          return send(200, fn(m, body, url));
+          return send(200, await fn(m, body, url));
         }
       }
       return send(404, { error: 'not found' });

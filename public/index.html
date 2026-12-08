@@ -25,6 +25,12 @@ h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mut
 .title{overflow-wrap:anywhere}
 .meta{font-size:.8rem;color:var(--mute)}
 .late{color:var(--bad)}
+.wx{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:4px}
+.wx .big{font-size:2rem;line-height:1}
+.wx .now{flex:1;min-width:0}
+.wx .now b{font-size:1.3rem}
+.wx .days{display:flex;gap:12px;font-size:.78rem;color:var(--mute);text-align:center}
+.wx .days span{display:block;font-size:1.1rem}
 .empty{padding:20px;text-align:center;color:var(--mute)}
 form.add{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 input,select,button{font:inherit;color:inherit}
@@ -64,6 +70,7 @@ dialog .acts{display:flex;gap:8px;justify-content:space-between}
 </head>
 <body>
 <main>
+  <div class="card wx" id="wx" hidden></div>
   <section id="tasksView">
     <form class="add" id="addForm">
       <input type="text" id="newTitle" placeholder="Add a task…" maxlength="200" autocomplete="off" required enterkeyhint="done">
@@ -204,8 +211,23 @@ async function loadStats() {
     <div class="card">${s.perTask.length ? s.perTask.map(x => `<div class="trow"><div class="top"><span>${esc(x.title)}${x.exists_now ? '' : ' <span class="meta">(deleted)</span>'}</span><b>${x.in_range}× <span class="meta">/ ${x.total} total</span></b></div>
       <div class="track"><i style="width:${x.in_range / maxTask * 100}%"></i></div></div>`).join('') : '<div class="empty">Nothing completed yet</div>'}</div>`;
 }
+const WX = c => c === 0 ? ['☀️','Clear'] : c <= 2 ? ['🌤️','Partly cloudy'] : c === 3 ? ['☁️','Overcast'] : c <= 48 ? ['🌫️','Fog'] :
+  c <= 57 ? ['🌦️','Drizzle'] : c <= 67 ? ['🌧️','Rain'] : c <= 77 ? ['❄️','Snow'] : c <= 82 ? ['🌦️','Showers'] : c <= 86 ? ['🌨️','Snow showers'] : ['⛈️','Thunderstorm'];
+async function loadWeather() {
+  try {
+    const w = await api('/weather'); const el = $('#wx');
+    if (!w.enabled || w.error) { el.hidden = true; return; }
+    const [icon, text] = WX(w.current.code), t = w.days[0];
+    const dn = d => new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' });
+    el.innerHTML = `<div class="big">${icon}</div>
+      <div class="now"><b>${Math.round(w.current.temp)}°</b> ${text}<div class="meta">${esc(w.name)} · ${Math.round(t.min)}° / ${Math.round(t.max)}° · ☔ ${t.rain ?? 0}%</div></div>
+      <div class="days">${w.days.slice(1).map(d => `<div>${dn(d.day)}<span>${WX(d.code)[0]}</span>${Math.round(d.max)}°</div>`).join('')}</div>`;
+    el.hidden = false;
+  } catch {}
+}
+loadWeather(); setInterval(loadWeather, 10 * 60e3);
 load();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) $('#statsView').hidden ? load() : loadStats(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadWeather(); $('#statsView').hidden ? load() : loadStats(); } });
 </script>
 </body>
 </html>

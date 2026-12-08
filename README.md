@@ -21,6 +21,10 @@ Options (environment or `.env`, see `sample.env`): `TODO_PORT` (default 3000), `
 `TODO_PASSWORD` (login password; if empty there is no login).
 Data lives in the `todo-data` volume (SQLite at `/data/todo.db`).
 
+The top of the page shows the weather (current, today's range and rain chance, next two days) from the public
+[Open-Meteo](https://open-meteo.com) API. The server fetches and caches it for 10 minutes, so browsers never contact
+Open-Meteo; only the coordinates are sent. Set `WEATHER_NAME`/`WEATHER_LAT`/`WEATHER_LON` for your location (default Vienna) or `WEATHER=off`.
+
 Login is a single shared password (`TODO_PASSWORD`); sessions last 30 days, changing the password logs everyone out,
 and 5 wrong attempts lock out an IP for 15 minutes. Use HTTPS (e.g. a reverse proxy) when exposing it to the internet,
 since the password is sent in the clear over plain HTTP.
