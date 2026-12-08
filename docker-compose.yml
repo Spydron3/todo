@@ -2,6 +2,7 @@
 # Optional variables (environment, .env file, or Portainer "Environment variables"):
 #   TODO_PORT=3000        host port to publish
 #   TZ=Europe/Vienna      timezone for "today" and due dates (default UTC)
+#   TODO_PASSWORD=...     login password (empty = no login)
 services:
   todo:
     image: ghcr.io/spydron3/todo:latest
@@ -12,6 +13,7 @@ services:
       - "${TODO_PORT:-3000}:3000"
     environment:
       TZ: ${TZ:-UTC}
+      TODO_PASSWORD: ${TODO_PASSWORD:-}   # empty = no login
     volumes:
       - todo-data:/data
 volumes:

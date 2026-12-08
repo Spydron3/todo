@@ -1,5 +1,6 @@
 // Todo list server: zero dependencies, SQLite via node:sqlite.
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
@@ -28,6 +29,35 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS completions_day ON completions(day);
 `);
+
+
+// ---- Auth: single shared password (TODO_PASSWORD). Unset = no login (open access). ----
+const PASSWORD = process.env.TODO_PASSWORD || '';
+const SESSION_DAYS = 30;
+const secretFile = path.join(DATA_DIR, 'session.key');
+if (PASSWORD && !fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+// Key depends on the password, so changing TODO_PASSWORD logs everybody out.
+const SESSION_KEY = PASSWORD ? crypto.createHmac('sha256', fs.readFileSync(secretFile, 'utf8')).update(PASSWORD).digest() : null;
+const sign = v => crypto.createHmac('sha256', SESSION_KEY).update(v).digest('base64url');
+const safeEq = (a, b) => { const x = crypto.createHash('sha256').update(a).digest(), y = crypto.createHash('sha256').update(b).digest(); return crypto.timingSafeEqual(x, y); };
+const makeSession = () => { const exp = String(Date.now() + SESSION_DAYS * 864e5); return `${exp}.${sign(exp)}`; };
+function isAuthed(req) {
+  if (!PASSWORD) return true;
+  const m = /(?:^|;\s*)session=([^;]+)/.exec(req.headers.cookie || '');
+  if (!m) return false;
+  const [exp, sig] = decodeURIComponent(m[1]).split('.');
+  return !!sig && +exp > Date.now() && safeEq(sig, sign(exp));
+}
+const cookie = (req, value, maxAge) => `session=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}` +
+  (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '');
+// Brute-force throttle: 5 failures per IP per 15 min.
+const fails = new Map();
+const ipOf = req => (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+function throttled(ip) {
+  const f = fails.get(ip); if (!f) return false;
+  if (Date.now() - f.first > 15 * 60e3) { fails.delete(ip); return false; }
+  return f.n >= 5;
+}
 
 const REPEATS = ['none', 'daily', 'weekdays', 'weekly', 'monthly'];
 const pad = n => String(n).padStart(2, '0');
@@ -149,6 +179,30 @@ const server = http.createServer(async (req, res) => {
     res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
   };
   try {
+    if (url.pathname === '/api/health') return send(200, { ok: true });
+    if (url.pathname === '/api/login' && req.method === 'POST') {
+      const ip = ipOf(req);
+      if (throttled(ip)) throw httpErr(429, 'Too many attempts, try again in 15 minutes');
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 1e4) throw httpErr(413, 'too large'); }
+      let pw = ''; try { pw = String(JSON.parse(raw).password ?? ''); } catch {}
+      if (!PASSWORD || !safeEq(pw, PASSWORD)) {
+        const f = fails.get(ip) || { n: 0, first: Date.now() }; f.n++; fails.set(ip, f);
+        await new Promise(r => setTimeout(r, 500));
+        throw httpErr(401, 'Wrong password');
+      }
+      fails.delete(ip);
+      res.setHeader('Set-Cookie', cookie(req, makeSession(), SESSION_DAYS * 86400));
+      return send(200, { ok: true });
+    }
+    if (url.pathname === '/api/logout' && req.method === 'POST') {
+      res.setHeader('Set-Cookie', cookie(req, '', 0));
+      return send(200, { ok: true });
+    }
+    if (url.pathname === '/login') url.pathname = '/login.html';
+    if (url.pathname !== '/login.html' && !isAuthed(req)) {
+      if (url.pathname.startsWith('/api/')) return send(401, { error: 'login required' });
+      res.writeHead(302, { Location: '/login' }); return res.end();
+    }
     if (url.pathname.startsWith('/api/')) {
       for (const [method, re, fn] of routes) {
         const m = url.pathname.match(re);
@@ -171,5 +225,5 @@ const server = http.createServer(async (req, res) => {
     if (!e.status) console.error(e);
   }
 });
-server.listen(PORT, () => console.log(`todo listening on :${PORT}, data in ${DATA_DIR}`));
+server.listen(PORT, () => console.log(`todo listening on :${PORT}, data in ${DATA_DIR}, login ${PASSWORD ? 'enabled' : 'DISABLED (set TODO_PASSWORD)'}`));
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { server.close(); db.close(); process.exit(0); });

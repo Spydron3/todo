@@ -82,7 +82,7 @@ dialog .acts{display:flex;gap:8px;justify-content:space-between}
     <div id="stats"></div>
   </section>
 </main>
-<nav><button id="tabTasks" class="on">Tasks</button><button id="tabStats">Stats</button></nav>
+<nav><button id="tabTasks" class="on">Tasks</button><button id="tabStats">Stats</button><button id="logout">Log out</button></nav>
 <div id="toast"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
 
 <dialog id="dlg">
@@ -105,6 +105,7 @@ let state = { today: '', tasks: [] }, days = 30, editing = null, undoInfo = null
 async function api(path, method = 'GET', body) {
   const r = await fetch('/api' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json();
+  if (r.status === 401) { location.href = '/login'; throw new Error('login required'); }
   if (!r.ok) { alert(j.error || 'Error'); throw new Error(j.error); }
   return j;
 }
@@ -177,6 +178,7 @@ function showTab(stats) {
   $('#tabTasks').classList.toggle('on', !stats); $('#tabStats').classList.toggle('on', stats);
   stats ? loadStats() : load();
 }
+$('#logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/login'; };
 $('#tabTasks').onclick = () => showTab(false);
 $('#tabStats').onclick = () => showTab(true);
 $('#range').onclick = e => {
