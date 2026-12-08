@@ -1,11 +1,18 @@
+# Works on any host with Docker Compose (Linux, macOS, Windows, NAS, Raspberry Pi).
+# Optional overrides via environment or a .env file next to this file:
+#   TODO_PORT=3000        host port to publish
+#   TZ=Europe/Berlin      timezone for "today" and due dates (default UTC)
 services:
   todo:
     build: .
+    image: todo:latest
+    container_name: todo
     restart: unless-stopped
+    init: true
     ports:
-      - "3000:3000"
+      - "${TODO_PORT:-3000}:3000"
     environment:
-      TZ: Europe/Berlin   # "today" and due dates follow this timezone
+      TZ: ${TZ:-UTC}
     volumes:
       - todo-data:/data
 volumes:
