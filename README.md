@@ -11,7 +11,11 @@ docker compose up -d
 ```
 
 Open http://localhost:3000. The image (`ghcr.io/spydron3/todo`, amd64/arm64) is pulled automatically;
-if it can't be pulled, run from a clone with `docker compose up -d --build` to build it locally.
+To build locally instead (from a clone):
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+
+**Portainer:** Stacks → Add stack → Web editor, paste `docker-compose.yml`, and set `TODO_PORT` / `TZ` under
+"Environment variables" (see `sample.env`).
 
 Options (environment or `.env`): `TODO_PORT` (default 3000), `TZ` (default UTC, e.g. `Europe/Berlin`).
 Data lives in the `todo-data` volume (SQLite at `/data/todo.db`).

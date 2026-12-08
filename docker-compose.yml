@@ -1,10 +1,9 @@
-# Works on any host with Docker Compose (Linux, macOS, Windows, NAS, Raspberry Pi).
-# Optional overrides via environment or a .env file next to this file:
+# Works on any host with Docker Compose, including Portainer stacks (image is pulled, nothing is built).
+# Optional variables (environment, .env file, or Portainer "Environment variables"):
 #   TODO_PORT=3000        host port to publish
-#   TZ=Europe/Berlin      timezone for "today" and due dates (default UTC)
+#   TZ=Europe/Vienna      timezone for "today" and due dates (default UTC)
 services:
   todo:
-    build: .
     image: ghcr.io/spydron3/todo:latest
     container_name: todo
     restart: unless-stopped
