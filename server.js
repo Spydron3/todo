@@ -302,13 +302,13 @@ const routes = [
   ['GET', /^\/api\/stats$/, (m, b, url, u) => stats(u.id, Math.min(365, Math.max(7, +url.searchParams.get('days') || 30)))],
 ];
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.gif': 'image/gif' };
 const PUBLIC = path.join(__dirname, 'public');
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  const send = (status, body, type = 'application/json') => {
-    res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+  const send = (status, body, type = 'application/json', cache = 'no-store') => {
+    res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cache });
     res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
   };
   try {
@@ -355,7 +355,8 @@ const server = http.createServer(async (req, res) => {
     }
     const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
     if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(404, 'not found', 'text/plain');
-    send(200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+    const ext = path.extname(file);
+    send(200, fs.readFileSync(file), MIME[ext] || 'application/octet-stream', ext === '.gif' ? 'private, max-age=86400' : 'no-store');
   } catch (e) {
     send(e.status || 500, { error: e.message });
     if (!e.status) console.error(e);

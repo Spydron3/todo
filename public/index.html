@@ -64,6 +64,7 @@ dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);co
 dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog form{display:flex;flex-direction:column;gap:10px}
 dialog .acts{display:flex;gap:8px;justify-content:space-between}
+#mascot{position:fixed;right:max(8px,env(safe-area-inset-right));bottom:calc(58px + env(safe-area-inset-bottom));width:96px;height:auto;pointer-events:none;user-select:none;z-index:5}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:12px;display:none;gap:14px;align-items:center;z-index:9;box-shadow:0 4px 16px #0004}
 #toast button{background:none;border:0;color:var(--accent);font-weight:700;padding:0}
 @media(prefers-color-scheme:light){#toast button{color:#7aa7ff}}
@@ -115,6 +116,7 @@ dialog .acts{display:flex;gap:8px;justify-content:space-between}
   </section>
 </main>
 <nav><button id="tabTasks" class="on">Tasks</button><button id="tabStats">Stats</button><button id="tabAccount">Account</button></nav>
+<img id="mascot" src="/active_transparent.gif" alt="" aria-hidden="true">
 <div id="toast"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
 
 <dialog id="dlg">
