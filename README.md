@@ -34,5 +34,19 @@ Upgrading from the single-user version: existing tasks and statistics are adopte
 Administrators add users, reset passwords and delete users in the **Account** tab; everyone can change their own
 password there. Passwords are stored as scrypt hashes, sessions last 30 days and end when the password changes,
 and 5 wrong attempts lock out an IP for 15 minutes. `TODO_PASSWORD` is only used on first start; if you lock yourself out,
-start once with `TODO_ADMIN_RESET=true` and a new `TODO_PASSWORD`. Use HTTPS (e.g. a reverse proxy) when exposing
+start once with `TODO_ADMIN_RESET=true` and a new `TODO_PASSWORD`. Use HTTPS when exposing
 it to the internet, since passwords are sent in the clear over plain HTTP.
+
+### HTTPS
+
+The app itself speaks plain HTTP. The compose file includes an optional [Caddy](https://caddyserver.com) proxy that
+terminates TLS with automatic certificates:
+
+```
+TODO_DOMAIN=todo.example.com docker compose --profile https up -d
+```
+
+Ports 80 and 443 must reach the host and the domain's DNS must point to it (Let's Encrypt). With `localhost` or no
+`TODO_DOMAIN`, Caddy uses a local self-signed certificate. In Portainer set `COMPOSE_PROFILES=https` and `TODO_DOMAIN`.
+To avoid exposing plain HTTP, remove the `ports:` entry of the `todo` service. Already have a proxy (nginx, Traefik)?
+Keep it and make sure it sends `X-Forwarded-Proto: https`.

@@ -5,6 +5,9 @@
 #   TODO_ADMIN_USER=admin first administrator's username (used on first start only)
 #   TODO_PASSWORD=...     that administrator's password (if empty, a random one is printed in the container log)
 #   TODO_ADMIN_RESET=true together with TODO_PASSWORD: reset that admin's password on start (lockout recovery)
+#   TODO_DOMAIN=todo.example.com  HTTPS: start with `--profile https` (Portainer: set COMPOSE_PROFILES=https);
+#                         Caddy gets a Let's Encrypt cert automatically (needs ports 80/443 reachable and DNS pointing here).
+#                         For a LAN name/localhost it uses a local self-signed CA instead.
 #   WEATHER=off           hide the weather bar; location: WEATHER_NAME, WEATHER_LAT, WEATHER_LON (default Vienna)
 services:
   todo:
@@ -25,5 +28,18 @@ services:
       WEATHER_LON: ${WEATHER_LON:-16.3738}
     volumes:
       - todo-data:/data
+  https:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    container_name: todo-https
+    restart: unless-stopped
+    depends_on: [todo]
+    command: caddy reverse-proxy --from ${TODO_DOMAIN:-localhost} --to todo:3000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
 volumes:
   todo-data:
+  caddy-data:
